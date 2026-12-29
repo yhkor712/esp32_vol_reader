@@ -1,0 +1,639 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>電壓讀取器</title>
+<link rel="icon" href="data:,">
+<style>
+:root {
+  color-scheme: light;
+  --page: #f9f9f9; --surface: #ffffff; --sunken: #f1f1f1; --ink: #191919; --ink-2: #5f5f5f;
+  --grid: #e7e7e7; --axis: #8a8a8a; --series: #257de0; --action: #2370cd; --action-hover: #1b64be;
+  --good: #0aac23; --warn: #fbb315; --bad: #dc3c3d; --bad-ink: #b3261e; --border: rgba(11,11,11,.12);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --page: #0b0b0b; --surface: #191919; --sunken: #262626; --ink: #efefef; --ink-2: #a6a6a6;
+    --grid: #303030; --axis: #757575; --series: #338ced; --action: #2370cd; --action-hover: #257de0;
+    --bad-ink: #ff8f87; --border: rgba(255,255,255,.14);
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--page); color: var(--ink);
+  font: 16px/1.5 system-ui, -apple-system, "Segoe UI", "Microsoft JhengHei", sans-serif;
+}
+main {
+  max-width: 880px; margin: 0 auto;
+  padding: 16px max(16px, env(safe-area-inset-right)) calc(40px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+}
+h1, h2, h3, p { margin: 0; }
+h1 { font-size: 16px; font-weight: 600; }
+h2 { font-size: 16px; font-weight: 600; margin-bottom: 4px; }
+.muted { color: var(--ink-2); font-size: 14px; }
+[hidden] { display: none !important; }
+
+header { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 32px; }
+.net { display: inline-flex; align-items: center; gap: 8px; min-width: 0; font-size: 14px; color: var(--ink-2); }
+.net span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bars { width: 16px; height: 16px; flex: none; fill: var(--ink); }
+.bars .off { opacity: .25; }
+
+.reading { padding: 12px 0 20px; }
+#volts { font-size: clamp(64px, 19vw, 120px); line-height: 1.05; font-weight: 600; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+#volts small { font-size: .36em; font-weight: 400; letter-spacing: 0; color: var(--ink-2); margin-left: .25em; }
+.status { display: inline-flex; align-items: center; gap: 8px; }
+.status i { width: 10px; height: 10px; border-radius: 50%; background: var(--axis); flex: none; }
+[data-level=good] > i { background: var(--good); }
+[data-level=warn] > i { background: var(--warn); border-radius: 0; transform: rotate(45deg); }
+[data-level=bad] > i { background: var(--bad); border-radius: 0; }
+#status[data-level=bad] { padding: 8px 14px; border: 1px solid var(--bad); border-radius: 6px; font-weight: 600; }
+.stale #volts, .stale #chart, .stale .stats { opacity: .4; }
+
+[role=tablist] { display: flex; border-bottom: 1px solid var(--border); margin-bottom: 20px; }
+[role=tab] {
+  flex: 0 1 120px; min-height: 48px; padding: 0 12px; border: 0; border-radius: 0; background: none;
+  color: var(--ink-2); box-shadow: inset 0 0 0 transparent;
+}
+[role=tab][aria-selected=true] { color: var(--ink); font-weight: 600; box-shadow: inset 0 -3px 0 var(--series); }
+.notice { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 16px; padding: 8px 8px 8px 16px; margin-bottom: 20px; background: var(--sunken); border-radius: 8px; font-size: 14px; }
+
+.toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 16px; }
+.segments { display: inline-flex; padding: 3px; background: var(--sunken); border-radius: 8px; }
+.segments button { border: 0; min-height: 38px; padding: 0 14px; border-radius: 6px; color: var(--ink-2); font-size: 14px; }
+.segments button[aria-pressed=true] { background: var(--surface); color: var(--ink); font-weight: 600; box-shadow: 0 0 0 1px var(--border); }
+
+.stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 0 0 16px; }
+.stats div { min-width: 0; }
+.stats dt { font-size: 14px; color: var(--ink-2); }
+.stats dd { margin: 0; font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+@media (max-width: 480px) { .stats { grid-template-columns: repeat(2, 1fr); } }
+
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
+#chart { position: relative; height: clamp(200px, 38vh, 300px); outline-offset: 4px; touch-action: pan-y; }
+#chart svg { display: block; width: 100%; height: 100%; overflow: visible; }
+#chart text { fill: var(--ink-2); font-size: 12px; font-variant-numeric: tabular-nums; }
+.grid { stroke: var(--grid); } .base { stroke: var(--axis); }
+.line { fill: none; stroke: var(--series); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.dot { fill: var(--series); stroke: var(--surface); stroke-width: 2; }
+#tip { position: absolute; top: 0; pointer-events: none; white-space: nowrap; padding: 4px 10px; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; font-size: 14px; font-weight: 600; }
+#tip span { color: var(--ink-2); font-weight: 400; margin-left: 8px; }
+
+.split { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 24px 40px; align-items: start; }
+.stack > * + * { margin-top: 16px; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; font-variant-numeric: tabular-nums; }
+th, td { text-align: right; padding: 8px 4px; border-bottom: 1px solid var(--grid); }
+th { color: var(--ink-2); font-weight: 400; }
+th:first-child, td:first-child { text-align: left; }
+.scroll { max-height: 260px; overflow: auto; }
+details { margin-top: 16px; }
+summary { cursor: pointer; font-size: 14px; color: var(--ink-2); padding: 10px 0; }
+
+label { display: block; font-size: 14px; margin-bottom: 4px; }
+input { width: 100%; min-height: 48px; padding: 8px 12px; font: inherit; color: inherit; background: var(--surface); border: 1px solid var(--axis); border-radius: 6px; }
+input[aria-invalid=true] { border: 2px solid var(--bad); padding: 7px 11px; }
+.error { margin-top: 4px; font-size: 14px; color: var(--bad-ink); }
+.error:empty { display: none; }
+button { min-height: 44px; padding: 8px 16px; font: inherit; color: inherit; cursor: pointer; background: transparent; border: 1px solid var(--axis); border-radius: 6px; touch-action: manipulation; transition: background-color .15s, color .15s; }
+button.primary { background: var(--action); border-color: var(--action); color: #fff; font-weight: 600; }
+button.link { border: 0; color: var(--ink); text-decoration: underline; text-underline-offset: 3px; padding: 8px; }
+@media (hover: hover) { button:hover { background: var(--sunken); } button.primary:hover { background: var(--action-hover); } }
+button:active { background: var(--sunken); } button.primary:active { background: var(--action-hover); }
+button[aria-busy=true] { cursor: progress; opacity: .7; }
+button[aria-busy=true]::before { content: ""; display: inline-block; width: 14px; height: 14px; margin-right: 8px; vertical-align: -2px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(1turn); } }
+:focus-visible { outline: 3px solid var(--series); outline-offset: 2px; }
+.with-button { display: flex; gap: 8px; }
+.with-button input { flex: 1; min-width: 0; } .with-button button { flex: none; min-height: 48px; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.message { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: 14px; }
+.message:empty { display: none; }
+.result { padding: 16px; background: var(--sunken); border-radius: 8px; }
+.result strong { font-size: 20px; font-variant-numeric: tabular-nums; }
+
+#networks { list-style: none; margin: 8px 0 0; padding: 0; max-height: 300px; overflow: auto; }
+#networks:empty { display: none; }
+#networks button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; border: 0; border-bottom: 1px solid var(--grid); border-radius: 0; padding: 8px 4px; text-align: left; }
+#networks button[aria-pressed=true] { background: var(--sunken); font-weight: 600; }
+#networks span:first-of-type { flex: 1; overflow-wrap: anywhere; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } button[aria-busy=true]::before { animation-duration: 3s; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>電壓讀取器</h1>
+    <div class="net" id="net"><span>連線中…</span></div>
+  </header>
+
+  <section class="reading" id="live" aria-label="目前電壓">
+    <div id="volts">–<small>V</small></div>
+    <div class="status" id="status" role="status"><i></i><span>等待資料</span></div>
+  </section>
+
+  <div role="tablist" aria-label="功能">
+    <button role="tab" id="tab-chart" aria-controls="chartPanel" aria-selected="true">圖表</button>
+    <button role="tab" id="tab-calibrate" aria-controls="calibratePanel" aria-selected="false" tabindex="-1">校正</button>
+    <button role="tab" id="tab-wifi" aria-controls="wifiPanel" aria-selected="false" tabindex="-1">WiFi</button>
+  </div>
+
+  <section role="tabpanel" id="chartPanel" aria-labelledby="tab-chart">
+    <div class="notice" id="apNotice" hidden><span>裝置目前是 AP 模式，還沒連上 WiFi。</span><button class="link" id="goWifi">設定 WiFi</button></div>
+    <div class="toolbar">
+      <div class="segments" role="group" aria-label="時間範圍">
+        <button data-range="30" aria-pressed="false">30 秒</button>
+        <button data-range="120" aria-pressed="true">2 分鐘</button>
+        <button data-range="600" aria-pressed="false">10 分鐘</button>
+      </div>
+      <button id="pause" aria-pressed="false">暫停畫面</button>
+    </div>
+    <dl class="stats">
+      <div><dt>最低 (V)</dt><dd id="sMin">–</dd></div>
+      <div><dt>平均 (V)</dt><dd id="sAvg">–</dd></div>
+      <div><dt>最高 (V)</dt><dd id="sMax">–</dd></div>
+      <div><dt>波動 (mV)</dt><dd id="sRange">–</dd></div>
+    </dl>
+    <div class="card"><div id="chart" tabindex="0" role="img" aria-label="電壓折線圖，可用左右方向鍵查看各點"></div></div>
+    <p class="muted" style="margin-top:8px" id="chartNote">從開啟這個頁面開始記錄，重新整理後會清空。</p>
+    <details id="tableBox">
+      <summary>以表格查看</summary>
+      <div class="scroll" tabindex="0"><table>
+        <thead><tr><th>時間</th><th>電壓 (V)</th></tr></thead><tbody id="history"></tbody>
+      </table></div>
+    </details>
+  </section>
+
+  <section role="tabpanel" id="calibratePanel" aria-labelledby="tab-calibrate" hidden>
+    <div class="split">
+      <div class="stack">
+        <div>
+          <h2>用電表校正</h2>
+          <p class="muted">量模組的 VBUS 和 GND，輸入電表數值。一點可修正比例；再加一個相差 1 V 以上的電壓，會連同偏移一起修正。</p>
+        </div>
+        <div class="status" id="stability"><i></i><span>等待資料</span></div>
+        <form id="pointForm" novalidate>
+          <label for="meter">電表讀值 (V)</label>
+          <div class="with-button"><input id="meter" inputmode="decimal" autocomplete="off" aria-describedby="meter-error"><button>加入這一點</button></div>
+          <p class="error" id="meter-error" role="alert"></p>
+        </form>
+        <details>
+          <summary>直接輸入係數</summary>
+          <form id="manualForm" class="stack" novalidate>
+            <p class="muted">電壓 = 校正前讀值 × 比例 + 偏移</p>
+            <div><label for="gain">比例（0.5～2）</label><input id="gain" inputmode="decimal" autocomplete="off" aria-describedby="gain-error"><p class="error" id="gain-error" role="alert"></p></div>
+            <div><label for="offset">偏移 (V)（−5～5）</label><input id="offset" inputmode="decimal" autocomplete="off" aria-describedby="offset-error"><p class="error" id="offset-error" role="alert"></p></div>
+            <div class="actions"><button>儲存係數</button><button type="button" id="resetCal">恢復預設值</button></div>
+          </form>
+        </details>
+      </div>
+      <div class="stack">
+        <div><h2>目前係數</h2><p id="current">–</p></div>
+        <div class="message" id="calMessage" role="status"></div>
+        <table id="points" hidden>
+          <thead><tr><th>電表</th><th>校正前</th><th>校正後</th><th>誤差</th><th></th></tr></thead><tbody></tbody>
+        </table>
+        <div class="result stack" id="fit" hidden>
+          <p id="fitText"></p>
+          <button class="primary" id="applyFit">套用並儲存</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section role="tabpanel" id="wifiPanel" aria-labelledby="tab-wifi" hidden>
+    <div class="split">
+      <div class="stack">
+        <div><h2>目前連線</h2><p id="wifiState">–</p><p class="muted" id="wifiAddress"></p></div>
+        <div>
+          <button id="scan" type="button">掃描附近的網路</button>
+          <p class="muted" id="scanMessage" role="status" style="margin-top:8px"></p>
+          <ul id="networks"></ul>
+        </div>
+      </div>
+      <form id="wifiForm" class="stack" novalidate>
+        <h2>連到其他網路</h2>
+        <div><label for="ssid">網路名稱 (SSID)</label><input id="ssid" maxlength="32" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="ssid-error"><p class="error" id="ssid-error" role="alert"></p></div>
+        <div>
+          <label for="password">密碼</label>
+          <div class="with-button"><input id="password" type="password" maxlength="63" autocomplete="off" aria-describedby="password-hint password-error"><button type="button" id="showPassword" aria-pressed="false">顯示</button></div>
+          <p class="error" id="password-error" role="alert"></p>
+          <p class="muted" id="password-hint" style="margin-top:4px">開放網路請留空。只支援 2.4 GHz。</p>
+        </div>
+        <button class="primary" id="connect">連線</button>
+        <div class="message" id="wifiMessage" role="status"></div>
+      </form>
+    </div>
+  </section>
+</main>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const POLL_MS = 500, GAP_MS = 3000, KEEP_MS = 600000;
+const STATUS = {
+  OK: ['good', '感測器正常'],
+  OVER_RANGE: ['bad', '超過 36 V，請立即移除待測電壓'],
+  NOT_READY: ['warn', '等待新的量測結果'],
+  I2C_ERROR: ['bad', '感測器沒有回應，請檢查接線和電源'],
+  WRONG_ID: ['bad', '接上的晶片不是 INA226'],
+  DEVICE_RESET: ['warn', '感測器曾斷電，正在重新啟動'],
+  STARTING: ['warn', '啟動中'],
+};
+let state = null, samples = [], failures = 0;
+
+// ---------- 與裝置通訊 ----------
+async function request(path, options = {}) {
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), 4000);
+  try {
+    const res = await fetch(path, { ...options, signal: abort.signal, cache: 'no-store' });
+    const body = await res.json();
+    if (!res.ok) throw Object.assign(new Error(body.error), { code: body.error });
+    return body;
+  } finally { clearTimeout(timer); }
+}
+const post = (path, data = {}) => request(path, {
+  method: 'POST', headers: { 'X-Requested-With': 'voltage-reader' }, body: new URLSearchParams(data),
+});
+const ERRORS = {
+  busy: '裝置正在連線 WiFi，請稍後再試。', scan_failed: '掃描失敗，請再試一次。',
+  bad_ssid: '網路名稱太長，請確認是否輸入正確。', bad_password: '密碼需要 8～63 個字元，開放網路請留空。',
+  out_of_range: '數值超出範圍：比例 0.5～2，偏移 −5～5 V。', save_failed: '裝置無法儲存設定，請再試一次。',
+};
+const explain = e => ERRORS[e.code] || '裝置沒有回應，請確認仍連在同一個網路後再試一次。';
+
+async function poll() {
+  try {
+    state = await request('/api/state');
+    failures = 0;
+    const now = Date.now();
+    samples.push({ t: now, v: state.volts });
+    while (samples[0].t < now - KEEP_MS) samples.shift();
+  } catch { failures++; }
+  render();
+  setTimeout(poll, POLL_MS);
+}
+
+// ---------- 共用 ----------
+const setText = (node, text) => { if (node.textContent !== text) node.textContent = text; };
+function setStatus(node, level, text) { node.dataset.level = level; setText(node.lastElementChild, text); }
+function fieldError(id, text) {
+  setText($(`${id}-error`), text);
+  if (text) { $(id).setAttribute('aria-invalid', 'true'); $(id).focus(); } else $(id).removeAttribute('aria-invalid');
+  return !text;
+}
+document.querySelectorAll('input').forEach(i => i.addEventListener('input', () => fieldError(i.id, '')));
+// 執行期間鎖住按鈕並顯示進度，避免重複送出。
+async function busy(button, text, work) {
+  if (button.getAttribute('aria-busy') === 'true') return;
+  const label = button.textContent;
+  button.setAttribute('aria-busy', 'true'); button.textContent = text;
+  try { return await work(); } finally { button.removeAttribute('aria-busy'); button.textContent = label; }
+}
+const number = text => { const s = text.trim().replace(',', '.').replace('−', '-'); return s === '' ? NaN : Number(s); };
+const clock = t => new Date(t).toLocaleTimeString('zh-Hant', { hour12: false });
+function fillRows(body, rows) {
+  body.replaceChildren(...rows.map(cells => {
+    const tr = document.createElement('tr');
+    tr.append(...cells.map(c => { const td = document.createElement('td'); td.append(c); return td; }));
+    return tr;
+  }));
+}
+const SVG = 'http://www.w3.org/2000/svg';
+function el(name, attrs, text) {
+  const node = document.createElementNS(SVG, name);
+  for (const k in attrs) node.setAttribute(k, attrs[k]);
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+const signal = rssi => rssi >= -60 ? [4, '訊號很好'] : rssi >= -70 ? [3, '訊號良好'] : rssi >= -80 ? [2, '訊號偏弱'] : [1, '訊號很弱'];
+function bars(rssi) {
+  const [level, label] = signal(rssi);
+  const svg = el('svg', { viewBox: '0 0 16 16', class: 'bars', role: 'img', 'aria-label': label });
+  for (let i = 0; i < 4; i++) svg.append(el('rect', { x: i * 4, y: 12 - i * 4, width: 3, height: 4 + i * 4, rx: 1, class: i < level ? '' : 'off' }));
+  return svg;
+}
+
+// ---------- 分頁 ----------
+const tabs = [...document.querySelectorAll('[role=tab]')];
+function openTab(tab, focus) {
+  for (const t of tabs) {
+    const on = t === tab;
+    t.setAttribute('aria-selected', on); t.tabIndex = on ? 0 : -1;
+    $(t.getAttribute('aria-controls')).hidden = !on;
+  }
+  window.history.replaceState(null, '', '#' + tab.id.slice(4));
+  if (focus) tab.focus();
+  render();
+}
+tabs.forEach((tab, i) => {
+  tab.addEventListener('click', () => openTab(tab));
+  tab.addEventListener('keydown', e => {
+    const to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 }[e.key];
+    if (to !== undefined) { e.preventDefault(); openTab(tabs[(to + tabs.length) % tabs.length], true); }
+  });
+});
+$('goWifi').addEventListener('click', () => openTab($('tab-wifi'), true));
+
+// ---------- 即時讀值 ----------
+function render() {
+  const lost = failures >= 3;
+  $('live').classList.toggle('stale', lost); $('chartPanel').classList.toggle('stale', lost);
+  if (!state) { if (lost) setStatus($('status'), 'bad', '無法連線到裝置，請確認在同一個網路'); return; }
+  const text = state.volts === null ? '–' : state.volts.toFixed(3);
+  $('volts').firstChild.data = text;
+  document.title = lost ? '已斷線 · 電壓讀取器' : `${text} V · 電壓讀取器`;
+  setStatus($('status'), ...(lost ? ['bad', '與裝置失去連線，顯示的是舊資料'] : STATUS[state.status] || ['warn', state.status]));
+  $('apNotice').hidden = state.wifi.mode !== 'ap';
+  if (!$('chartPanel').hidden) renderChart();
+  if (!$('calibratePanel').hidden) renderCalibration(lost);
+  renderWifi(lost);
+}
+
+// ---------- 圖表 ----------
+let rangeMs = 120000, pausedAt = null, hover = null, plot = null;
+const visible = () => {
+  const end = pausedAt ?? (samples.length ? samples[samples.length - 1].t : 0);
+  return { end, data: samples.filter(p => p.t <= end && p.t >= end - rangeMs) };
+};
+function niceTicks(lo, hi) {
+  const span = Math.max(hi - lo, 0.02), mid = (hi + lo) / 2;
+  lo = lo >= 0 ? Math.max(0, mid - span * 0.6) : mid - span * 0.6; hi = mid + span * 0.6;
+  const rough = (hi - lo) / 4, base = 10 ** Math.floor(Math.log10(rough));
+  const step = [1, 2, 5, 10].map(m => m * base).find(s => s >= rough * 0.999);
+  const first = Math.floor(lo / step + 1e-6), last = Math.ceil(hi / step - 1e-6), ticks = [];
+  for (let i = first; i <= last; i++) ticks.push(i * step);
+  return { ticks, decimals: Math.max(0, -Math.floor(Math.log10(step) + 1e-9)) };
+}
+function renderChart() {
+  const box = $('chart'), W = box.clientWidth, H = box.clientHeight;
+  const { end, data } = visible(), valid = data.filter(p => p.v !== null);
+  if (!valid.length || !W) {
+    box.replaceChildren(); plot = null;
+    for (const id of ['sMin', 'sAvg', 'sMax', 'sRange']) setText($(id), '–');
+    return;
+  }
+  const vs = valid.map(p => p.v), lo = Math.min(...vs), hi = Math.max(...vs);
+  setText($('sMin'), lo.toFixed(3)); setText($('sMax'), hi.toFixed(3));
+  setText($('sAvg'), (vs.reduce((a, b) => a + b) / vs.length).toFixed(3));
+  setText($('sRange'), ((hi - lo) * 1000).toFixed(1));
+
+  const { ticks, decimals } = niceTicks(lo, hi);
+  const L = 14 + 7 * Math.max(...ticks.map(t => t.toFixed(decimals).length)), R = 8, T = 10, B = 24;
+  const y0 = ticks[0], y1 = ticks[ticks.length - 1];
+  const x = t => L + (W - L - R) * (1 - (end - t) / rangeMs);
+  const y = v => T + (H - T - B) * (1 - (v - y0) / (y1 - y0));
+
+  const svg = el('svg', { viewBox: `0 0 ${W} ${H}` });
+  for (const t of ticks) {
+    svg.append(el('line', { x1: L, x2: W - R, y1: y(t), y2: y(t), class: t === y0 ? 'base' : 'grid' }));
+    svg.append(el('text', { x: L - 8, y: y(t) + 4, 'text-anchor': 'end' }, t.toFixed(decimals)));
+  }
+  const ago = ms => ms >= 60000 ? `${ms / 60000} 分鐘前` : `${ms / 1000} 秒前`;
+  [ago(rangeMs), ago(rangeMs / 2), pausedAt ? clock(pausedAt) : '現在'].forEach((label, i) =>
+    svg.append(el('text', { x: x(end - rangeMs * (1 - i / 2)), y: H - 4, 'text-anchor': ['start', 'middle', 'end'][i] }, label)));
+
+  // 讀取失敗或斷線的時段留空，不連線。
+  const runs = [];
+  let prev = null;
+  for (const p of data) {
+    if (p.v === null) { prev = null; continue; }
+    if (!prev || p.t - prev.t > GAP_MS) runs.push([]);
+    runs[runs.length - 1].push(p); prev = p;
+  }
+  for (const run of runs) {
+    const d = run.map((p, i) => `${i ? 'L' : 'M'}${x(p.t).toFixed(1)} ${y(p.v).toFixed(1)}`).join('');
+    svg.append(el('path', { d, class: 'line' }));
+  }
+  const last = valid[valid.length - 1];
+  svg.append(el('circle', { cx: x(last.t), cy: y(last.v), r: 5, class: 'dot' }));
+  plot = { valid, end, L, R, W };
+
+  const nodes = [svg];
+  if (hover !== null) {
+    const p = valid.reduce((a, b) => Math.abs(b.t - hover) < Math.abs(a.t - hover) ? b : a), px = x(p.t);
+    svg.append(el('line', { x1: px, x2: px, y1: T, y2: H - B, class: 'base' }), el('circle', { cx: px, cy: y(p.v), r: 5, class: 'dot' }));
+    const tip = document.createElement('div'), when = document.createElement('span');
+    tip.id = 'tip'; when.textContent = clock(p.t); tip.append(`${p.v.toFixed(4)} V`, when);
+    if (px > W / 2) tip.style.right = `${W - px + 10}px`; else tip.style.left = `${px + 10}px`;
+    nodes.push(tip);
+  }
+  box.replaceChildren(...nodes);
+  if ($('tableBox').open) renderTable();
+}
+function renderTable() {
+  // 不論範圍多長都約 60 列，方便閱讀。
+  const step = rangeMs / 60, rows = [], { data } = visible();
+  let slot = null;
+  for (let i = data.length - 1; i >= 0; i--) {
+    const s = Math.floor(data[i].t / step);
+    if (s === slot) continue;
+    slot = s; rows.push([clock(data[i].t), data[i].v === null ? '沒有讀值' : data[i].v.toFixed(4)]);
+  }
+  fillRows($('history'), rows);
+}
+$('tableBox').addEventListener('toggle', renderChart);
+const point = e => {
+  if (!plot) return;
+  const px = e.clientX - $('chart').getBoundingClientRect().left;
+  hover = plot.end - rangeMs * (1 - (px - plot.L) / (plot.W - plot.L - plot.R));
+  renderChart();
+};
+$('chart').addEventListener('pointerdown', point);
+$('chart').addEventListener('pointermove', point);
+for (const type of ['pointerleave', 'blur']) $('chart').addEventListener(type, () => { hover = null; renderChart(); });
+$('chart').addEventListener('keydown', e => {
+  if (!plot || !['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+  e.preventDefault();
+  const v = plot.valid;
+  const i = hover === null ? v.length - 1
+    : v.reduce((best, p, k) => Math.abs(p.t - hover) < Math.abs(v[best].t - hover) ? k : best, 0) + (e.key === 'ArrowLeft' ? -1 : 1);
+  hover = v[Math.max(0, Math.min(v.length - 1, i))].t;
+  renderChart();
+});
+addEventListener('resize', () => { if (state && !$('chartPanel').hidden) renderChart(); });
+document.querySelectorAll('[data-range]').forEach(b => b.addEventListener('click', () => {
+  document.querySelectorAll('[data-range]').forEach(o => o.setAttribute('aria-pressed', o === b));
+  rangeMs = b.dataset.range * 1000; renderChart();
+}));
+$('pause').addEventListener('click', () => {
+  pausedAt = pausedAt || !samples.length ? null : samples[samples.length - 1].t;
+  $('pause').setAttribute('aria-pressed', !!pausedAt);
+  $('pause').textContent = pausedAt ? '繼續更新' : '暫停畫面';
+  $('chartNote').textContent = pausedAt ? `圖表停在 ${clock(pausedAt)}，背景仍在記錄，上方的電壓也持續更新。` : '從開啟這個頁面開始記錄，重新整理後會清空。';
+  renderChart();
+});
+
+// ---------- 校正 ----------
+const STABLE_V = 0.02;
+let points = [], notReady = '';
+// 一點（或各點太接近）只調比例；兩點以上且差 1 V 以上，用最小平方法求比例和偏移。
+function solve() {
+  const n = points.length, raws = points.map(p => p.raw);
+  if (!n) return null;
+  if (Math.max(...raws) - Math.min(...raws) < 1) {
+    return { gain: points.reduce((s, p) => s + p.raw * p.meter, 0) / points.reduce((s, p) => s + p.raw ** 2, 0), offset: 0 };
+  }
+  const mx = raws.reduce((a, b) => a + b) / n, my = points.reduce((s, p) => s + p.meter, 0) / n;
+  const gain = points.reduce((s, p) => s + (p.raw - mx) * (p.meter - my), 0) / raws.reduce((s, r) => s + (r - mx) ** 2, 0);
+  return { gain, offset: my - gain * mx };
+}
+const gainOk = g => g >= 0.5 && g <= 2, offsetOk = o => Math.abs(o) <= 5;
+const usable = f => f && gainOk(f.gain) && offsetOk(f.offset);
+const describe = c => `比例 ${c.gain.toFixed(5)}，偏移 ${c.offset.toFixed(4)} V`;
+
+function renderCalibration(lost) {
+  setText($('current'), describe(state));
+  const was = notReady;
+  notReady = lost || state.volts === null ? '目前沒有讀值，無法校正。'
+    : state.rawAvg === null ? '正在累積讀值，請稍候。'
+    : state.rawSpread > STABLE_V ? '電壓還在變動，請等穩定後再加入。'
+    : state.rawAvg <= 0.1 ? '讀值接近 0 V，請先接上待測電壓。' : '';
+  if (was && !notReady && $('meter-error').textContent === was) fieldError('meter', '');  // 可以加入了，清掉先前的提示
+  setStatus($('stability'), notReady ? 'warn' : 'good', notReady || `電壓穩定，校正前 ${state.rawAvg.toFixed(4)} V`);
+  const fit = solve();
+  if (fit) setText($('fitText'), !usable(fit) ? '算出的係數超出合理範圍，請確認電表讀值是否輸入正確。'
+    : `新的${describe(fit)}${state.raw === null ? '' : `。套用後目前讀值會是 ${(state.raw * fit.gain + fit.offset).toFixed(3)} V`}`);
+}
+function renderPoints() {
+  const fit = solve();
+  $('points').hidden = $('fit').hidden = !fit;
+  if (!fit) return;
+  fillRows($('points').tBodies[0], points.map((p, i) => {
+    const after = p.raw * fit.gain + fit.offset, error = after - p.meter, remove = document.createElement('button');
+    remove.className = 'link'; remove.textContent = '移除';
+    remove.setAttribute('aria-label', `移除 ${p.meter} V 這一點`);
+    remove.onclick = () => { points.splice(i, 1); renderPoints(); };
+    return [p.meter.toFixed(3), p.raw.toFixed(3), after.toFixed(3), (Math.abs(error) < 0.0005 ? 0 : error).toFixed(3), remove];
+  }));
+  $('applyFit').hidden = !usable(fit);
+  renderCalibration(failures >= 3);
+}
+$('pointForm').addEventListener('submit', e => {
+  e.preventDefault();
+  const meter = number($('meter').value);
+  if (!state || notReady) return fieldError('meter', notReady || '還沒收到裝置的讀值。');
+  if (!Number.isFinite(meter) || meter < 0.5 || meter > 40) return fieldError('meter', '請輸入 0.5～40 之間的數字，例如 12.57。');
+  points.push({ raw: state.rawAvg, meter });
+  $('meter').value = ''; $('calMessage').textContent = '';
+  renderPoints();
+});
+// 儲存後保留「復原」，按錯時不用自己記舊係數。
+async function changeCalibration(button, text, send, done, undoable = true) {
+  const before = { gain: state.gain, offset: state.offset }, box = $('calMessage');
+  return busy(button, '儲存中…', async () => {
+    try {
+      await send();
+      box.textContent = text;
+      if (undoable) {
+        const undo = document.createElement('button');
+        undo.className = 'link'; undo.textContent = '復原'; undo.type = 'button';
+        undo.onclick = () => changeCalibration(undo, `已復原為${describe(before)}`, () => sendCalibration(before), null, false);
+        box.append(undo);
+      }
+      if (done) done();
+    } catch (e) { box.textContent = explain(e); }
+  });
+}
+const sendCalibration = c => post('/api/calibration', { gain: c.gain.toFixed(6), offset: c.offset.toFixed(6) });
+$('applyFit').addEventListener('click', () => {
+  const fit = solve();
+  if (usable(fit)) changeCalibration($('applyFit'), '已套用並儲存到裝置。', () => sendCalibration(fit), () => { points = []; renderPoints(); });
+});
+$('manualForm').addEventListener('submit', e => {
+  e.preventDefault();
+  const c = { gain: number($('gain').value), offset: number($('offset').value) };
+  const okOffset = fieldError('offset', offsetOk(c.offset) ? '' : '請輸入 −5～5 之間的數字。');
+  const okGain = fieldError('gain', gainOk(c.gain) ? '' : '請輸入 0.5～2 之間的數字。');
+  if (okGain && okOffset && state) changeCalibration(e.submitter || $('manualForm').querySelector('button'), '係數已儲存到裝置。', () => sendCalibration(c));
+});
+$('manualForm').parentElement.addEventListener('toggle', e => {
+  if (e.target.open && state) { $('gain').value = state.gain.toFixed(6); $('offset').value = state.offset.toFixed(6); }
+});
+$('resetCal').addEventListener('click', () => {
+  if (state) changeCalibration($('resetCal'), '已恢復韌體預設值。', () => post('/api/calibration/reset'));
+});
+
+// ---------- WiFi ----------
+let connecting = null, netKey = '';  // connecting：剛送出的網路名稱
+function renderWifi(lost) {
+  const w = state.wifi, station = w.mode === 'station';
+  const head = lost ? '已斷線' : station ? w.ssid : w.mode === 'ap' ? `AP ${w.apSsid}` : 'WiFi 連線中…';
+  const key = head + (station && !lost ? signal(w.rssi)[0] : '');
+  if (key !== netKey) {
+    netKey = key;
+    const span = document.createElement('span'); span.textContent = head;
+    $('net').replaceChildren(...(station && !lost ? [bars(w.rssi)] : []), span);
+  }
+  setText($('wifiState'), station ? `已連上「${w.ssid}」，${signal(w.rssi)[1]}（${w.rssi} dBm）`
+    : w.mode === 'ap' ? `AP 模式：${w.apSsid}${w.failed ? `。無法連上「${w.failed}」` : ''}` : '正在連線…');
+  setText($('wifiAddress'), station ? `http://${w.host} 或 http://${w.ip}` : '');
+  if (!connecting || lost || w.mode === 'connecting') return;
+  if (station && w.ssid === connecting) {
+    $('wifiMessage').textContent = `已連上並儲存。請把手機或電腦也連到「${w.ssid}」，再開啟 http://${w.host} 或 http://${w.ip}`;
+  } else if (w.failed === connecting) {
+    $('wifiMessage').textContent = `無法連上「${connecting}」，設定沒有儲存。請檢查密碼，並確認是 2.4 GHz 網路。`;
+  } else return;
+  connecting = null;
+}
+$('scan').addEventListener('click', () => busy($('scan'), '掃描中…', async () => {
+  $('scanMessage').textContent = '';
+  try {
+    let result, tries = 0;
+    do {
+      result = await request('/api/scan');
+      if (result.running) await new Promise(r => setTimeout(r, 1000));
+    } while (result.running && ++tries < 15);
+    if (result.running) throw Object.assign(new Error(), { code: 'scan_failed' });
+    const best = new Map();
+    for (const n of result.networks) if (n.ssid && !(best.get(n.ssid)?.rssi >= n.rssi)) best.set(n.ssid, n);
+    const list = [...best.values()].sort((a, b) => b.rssi - a.rssi);
+    $('scanMessage').textContent = list.length ? `找到 ${list.length} 個網路，點一下選擇` : '沒有找到 2.4 GHz 的網路，請靠近路由器再試一次。';
+    $('networks').replaceChildren(...list.map(n => {
+      const li = document.createElement('li'), b = document.createElement('button');
+      const name = document.createElement('span'), info = document.createElement('span');
+      b.type = 'button'; info.className = 'muted'; name.textContent = n.ssid;
+      info.textContent = state?.wifi.ssid === n.ssid ? '使用中' : n.open ? '開放' : '';
+      b.append(bars(n.rssi), name, info);
+      b.onclick = () => {
+        $('networks').querySelectorAll('button').forEach(o => o.setAttribute('aria-pressed', o === b));
+        $('ssid').value = n.ssid; $('password').value = '';
+        fieldError('ssid', ''); fieldError('password', '');
+        (n.open ? $('connect') : $('password')).focus();
+      };
+      li.append(b);
+      return li;
+    }));
+  } catch (e) { $('scanMessage').textContent = explain(e); }
+}));
+$('showPassword').addEventListener('click', () => {
+  const show = $('password').type === 'password';
+  $('password').type = show ? 'text' : 'password';
+  $('showPassword').textContent = show ? '隱藏' : '顯示';
+  $('showPassword').setAttribute('aria-pressed', show);
+});
+$('wifiForm').addEventListener('submit', e => {
+  e.preventDefault();
+  const ssid = $('ssid').value, password = $('password').value;
+  const okPassword = fieldError('password', password && password.length < 8 ? ERRORS.bad_password : '');
+  const okSsid = fieldError('ssid', !ssid ? '請輸入網路名稱，或先掃描再選擇。' : new TextEncoder().encode(ssid).length > 32 ? ERRORS.bad_ssid : '');
+  if (!okSsid || !okPassword) return;
+  busy($('connect'), '連線中…', async () => {
+    try {
+      await post('/api/wifi', { ssid, password });
+      connecting = ssid;
+      $('password').value = '';
+      $('wifiMessage').textContent = `正在連到「${ssid}」，最多約 20 秒。如果這個頁面斷線，請把手機或電腦也連到「${ssid}」，再開啟 http://${state.wifi.host}。連不上時裝置會開啟 AP「${state.wifi.apSsid}」。`;
+      for (let i = 0; connecting && i < 50; i++) await new Promise(r => setTimeout(r, 500));
+    } catch (err) { $('wifiMessage').textContent = explain(err); }
+  });
+});
+
+const start = $('tab-' + location.hash.slice(1));
+if (start) openTab(start);
+poll();
+</script>
+</body>
+</html>
